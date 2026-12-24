@@ -21,6 +21,26 @@ listed with their true state in [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENT
 
 ## Run it locally
 
+### No PostgreSQL installed? Use the bundled one
+
+With Docker Desktop running, one command gives you a database — no account, no installer:
+
+```bash
+docker compose up -d db
+```
+
+Then put this line in `apps/api/.env` and run `npm run db:setup`:
+
+```
+DATABASE_URL="postgresql://nexa:change-me@127.0.0.1:5432/nexacare?schema=public"
+```
+
+The container binds to `127.0.0.1` only, so the database is reachable from your machine and not from
+your network. The credentials are local development defaults (`nexa` / `change-me`) — change them in
+`docker-compose.yml` and in the URL together before using this anywhere but your laptop.
+
+### Or use a PostgreSQL you already have
+
 ```bash
 # 1. dependencies
 npm install
