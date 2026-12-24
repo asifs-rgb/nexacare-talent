@@ -7,7 +7,9 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 24) {
-    throw new Error('JWT_SECRET must be set to at least 24 characters. Refusing to start with a weak secret.');
+    throw new Error(
+      'JWT_SECRET is missing or too short (minimum 24 characters). Run `npm run setup` to generate one in apps/api/.env, or set JWT_SECRET in the environment. Refusing to start with a weak secret.',
+    );
   }
 
   const app = await NestFactory.create(AppModule, { cors: false });

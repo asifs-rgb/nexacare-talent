@@ -26,7 +26,10 @@ services:
       NODE_ENV: production
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexa}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-nexacare}?schema=public
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      # Left empty here so `docker compose up -d db` works before any .env exists (the database does
+      # not need it). The API itself refuses to start with a missing or short secret, so a full
+      # `docker compose up` still stops with a clear message until JWT_SECRET is set in the root .env.
+      JWT_SECRET: ${JWT_SECRET:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-asif.s@nexacaretalent.com}
       SUPER_ADMIN_SETUP_TOKEN: ${SUPER_ADMIN_SETUP_TOKEN:-}

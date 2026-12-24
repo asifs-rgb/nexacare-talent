@@ -49,6 +49,11 @@ npm run setup -- --db-url "postgresql://user:password@host:5432/nexacare?schema=
 
 You need a PostgreSQL 16 database. Two ways to get one:
 
+> Only starting the database container (`docker compose up -d db`) needs no configuration at all —
+> Compose reads an optional `.env` in the repo root. For the full `docker compose up`, copy
+> `.env.example` to `.env` in the root and set `JWT_SECRET` (and `POSTGRES_PASSWORD`) first; the API
+> refuses to start without a real secret rather than running with a default.
+
 **With Docker Desktop (no install, no account):**
 
 ```bash
