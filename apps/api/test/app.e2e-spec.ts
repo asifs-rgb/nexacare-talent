@@ -66,24 +66,16 @@ beforeAll(async () => {
   await app.init();
   http = app.getHttpServer();
 
-  await prisma.refreshToken.deleteMany({});
-  await prisma.auditLog.deleteMany({});
-  await prisma.userRole.deleteMany({});
-  await prisma.user.deleteMany({});
-  await prisma.jobImportRow.deleteMany({});
-  await prisma.jobImportBatch.deleteMany({});
-  await prisma.jobStatusHistory.deleteMany({});
-  await prisma.leadJobInterest.deleteMany({});
-  await prisma.job.deleteMany({});
-  await prisma.employer.deleteMany({});
-  await prisma.paymentHistory.deleteMany({});
-  await prisma.payment.deleteMany({});
-  await prisma.leadNote.deleteMany({});
-  await prisma.leadFollowUp.deleteMany({});
-  await prisma.leadAssignment.deleteMany({});
-  await prisma.leadStatusHistory.deleteMany({});
-  await prisma.lead.deleteMany({});
-  await prisma.person.deleteMany({});
+  // Wipe every table except Prisma's migration bookkeeping, whatever modules exist.
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    DECLARE r record;
+    BEGIN
+      FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations') LOOP
+        EXECUTE 'TRUNCATE TABLE public.' || quote_ident(r.tablename) || ' RESTART IDENTITY CASCADE';
+      END LOOP;
+    END $$;
+  `);
 
   await seedReferenceData();
 
@@ -376,5 +368,187 @@ describe('super admin protection', () => {
       .delete(`/api/users/${owner.id}`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .expect(403);
+  });
+});
+
+describe('recruitment operations', () => {
+  let recruiterToken = '';
+  let candidateId = '';
+
+  beforeAll(async () => {
+    recruiterToken = await inviteAndActivate('recruiter@nexacaretalent.test', 'Recruitment Exec', 'RECRUITMENT_EXECUTIVE', 'RecruitPassword#2026');
+  });
+
+  it('creates a candidate at the NEW stage', async () => {
+    const res = await request(http)
+      .post('/api/recruitment/candidates')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ fullName: 'Anil Sharma', phone: '+919900001111', country: 'India' })
+      .expect(201);
+    candidateId = res.body.id;
+    expect(res.body.stage).toBe('NEW');
+  });
+
+  it('refuses a stage jump from NEW straight to OFFER', async () => {
+    const res = await request(http)
+      .patch(`/api/recruitment/candidates/${candidateId}/stage`)
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ stage: 'OFFER' })
+      .expect(400);
+    expect(res.body.error.message).toMatch(/cannot move from NEW to OFFER/i);
+  });
+
+  it('walks the stages in order and keeps the history', async () => {
+    for (const stage of ['SCREENING', 'DOCUMENTATION']) {
+      await request(http)
+        .patch(`/api/recruitment/candidates/${candidateId}/stage`)
+        .set('Authorization', `Bearer ${recruiterToken}`)
+        .send({ stage })
+        .expect(200);
+    }
+    const detail = await request(http)
+      .get(`/api/recruitment/candidates/${candidateId}`)
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .expect(200);
+    expect(detail.body.stage).toBe('DOCUMENTATION');
+    expect(detail.body.stageHistory.length).toBe(3);
+  });
+
+  it('keeps recruitment away from roles that do not have it', async () => {
+    await request(http).get('/api/recruitment/candidates').set('Authorization', `Bearer ${salesExecToken}`).expect(403);
+  });
+
+  it('returns the pipeline counts', async () => {
+    const res = await request(http).get('/api/recruitment/pipeline').set('Authorization', `Bearer ${recruiterToken}`).expect(200);
+    expect(res.body.find((row: any) => row.stage === 'DOCUMENTATION')?.count).toBe(1);
+  });
+});
+
+describe('LMS and admissions', () => {
+  let courseId = '';
+  let studentId = '';
+  let enrollmentId = '';
+
+  it('creates a course and a student, then enrols the student', async () => {
+    const course = await request(http)
+      .post('/api/lms/courses')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ title: 'Full Stack Development', categoryName: 'Full Stack Development', priceAmount: 60000, durationHours: 240, publish: true })
+      .expect(201);
+    courseId = course.body.id;
+    expect(course.body.status).toBe('PUBLISHED');
+
+    const student = await request(http)
+      .post('/api/lms/students')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ fullName: 'Priya Nair', email: 'priya@example.test', source: 'crm' })
+      .expect(201);
+    studentId = student.body.id;
+    expect(student.body.studentNo).toMatch(/^NEX-\d{4}-\d{4}$/);
+
+    const enrollment = await request(http)
+      .post('/api/lms/enrollments')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ studentId, courseId })
+      .expect(201);
+    enrollmentId = enrollment.body.id;
+    expect(enrollment.body.status).toBe('ACTIVE');
+
+    const duplicate = await request(http)
+      .post('/api/lms/enrollments')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ studentId, courseId })
+      .expect(409);
+    expect(duplicate.body.error.code).toBe('ALREADY_ENROLLED');
+  });
+
+  it('issues a certificate when progress reaches 100', async () => {
+    const mid = await request(http)
+      .patch(`/api/lms/enrollments/${enrollmentId}/progress`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ progressPct: 60 })
+      .expect(200);
+    expect(mid.body.status).toBe('ACTIVE');
+    expect(mid.body.certificate).toBeNull();
+
+    const done = await request(http)
+      .patch(`/api/lms/enrollments/${enrollmentId}/progress`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ progressPct: 100 })
+      .expect(200);
+    expect(done.body.status).toBe('COMPLETED');
+    expect(done.body.certificate.serial).toMatch(/^NEXACARE-\d{4}-/);
+  });
+
+  it('refuses progress outside 0–100 and repeats of the same certificate', async () => {
+    await request(http)
+      .patch(`/api/lms/enrollments/${enrollmentId}/progress`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ progressPct: 140 })
+      .expect(400);
+    const again = await request(http)
+      .patch(`/api/lms/enrollments/${enrollmentId}/progress`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ progressPct: 100 })
+      .expect(200);
+    const certificates = await prisma.certificate.count({ where: { enrollmentId } });
+    expect(certificates).toBe(1);
+    expect(again.body.certificate).not.toBeNull();
+  });
+});
+
+describe('HR', () => {
+  let employeeId = '';
+  let leaveId = '';
+
+  it('creates an employee with a generated number', async () => {
+    const res = await request(http)
+      .post('/api/hr/employees')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ fullName: 'Neha Verma', email: 'neha@nexacaretalent.test', departmentName: 'Sales', designationTitle: 'Sales Executive', joinedAt: '2026-12-01' })
+      .expect(201);
+    employeeId = res.body.id;
+    expect(res.body.employeeNo).toMatch(/^EMP-\d{4}-\d{4}$/);
+    expect(res.body.department.name).toBe('Sales');
+  });
+
+  it('records a leave request with inclusive day count', async () => {
+    const res = await request(http)
+      .post('/api/hr/leave')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ employeeId, type: 'casual', fromDate: '2026-12-24', toDate: '2026-12-26', reason: 'Family' })
+      .expect(201);
+    leaveId = res.body.id;
+    expect(Number(res.body.days)).toBe(3);
+    expect(res.body.status).toBe('PENDING');
+  });
+
+  it('refuses a leave that ends before it starts', async () => {
+    await request(http)
+      .post('/api/hr/leave')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ employeeId, fromDate: '2026-12-26', toDate: '2026-12-24' })
+      .expect(400);
+  });
+
+  it('blocks approval without the permission and allows it once, then refuses a second decision', async () => {
+    await request(http)
+      .patch(`/api/hr/leave/${leaveId}/decide`)
+      .set('Authorization', `Bearer ${salesExecToken}`)
+      .send({ approve: true })
+      .expect(403);
+
+    const approved = await request(http)
+      .patch(`/api/hr/leave/${leaveId}/decide`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ approve: true })
+      .expect(200);
+    expect(approved.body.status).toBe('APPROVED');
+
+    await request(http)
+      .patch(`/api/hr/leave/${leaveId}/decide`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ approve: false })
+      .expect(400);
   });
 });

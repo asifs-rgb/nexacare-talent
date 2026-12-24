@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
+import { ChangePassword } from './ChangePassword';
 
 interface NavItem {
   to: string;
@@ -21,7 +23,15 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Revenue',
     items: [
       { to: '/crm', label: 'Sales CRM', anyOf: ['leads.view_all', 'leads.view_assigned'] },
+      { to: '/recruitment', label: 'Recruitment', anyOf: ['candidates.view'] },
       { to: '/finance', label: 'Finance', anyOf: ['payments.view'] },
+    ],
+  },
+  {
+    title: 'People',
+    items: [
+      { to: '/lms', label: 'Learning & Admissions', anyOf: ['courses.view', 'students.view'] },
+      { to: '/hr', label: 'HR', anyOf: ['employees.view'] },
     ],
   },
   {
@@ -36,6 +46,7 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const { user, canAny, logout } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
 
   const initials = (user?.fullName ?? '?')
     .split(' ')
@@ -92,6 +103,9 @@ export function Shell({ children }: { children: ReactNode }) {
               <div className="muted">{user?.roles[0] ?? ''}</div>
             </div>
             <div className="avatar">{initials}</div>
+            <button className="btn sm ghost" onClick={() => setShowPassword(true)}>
+              Password
+            </button>
             <button className="btn sm ghost" onClick={() => void logout()}>
               Sign out
             </button>
@@ -99,6 +113,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </header>
         <main className="content">{children}</main>
       </div>
+      {showPassword ? <ChangePassword onClose={() => setShowPassword(false)} /> : null}
     </div>
   );
 }

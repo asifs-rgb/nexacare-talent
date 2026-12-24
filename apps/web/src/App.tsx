@@ -11,6 +11,9 @@ import { Payments } from './pages/Payments';
 import { Users } from './pages/Users';
 import { AuditLogs } from './pages/AuditLogs';
 import { Roadmap } from './pages/Roadmap';
+import { Recruitment } from './pages/Recruitment';
+import { Lms } from './pages/Lms';
+import { Hr } from './pages/Hr';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -39,6 +42,9 @@ export function App() {
                 <Route path="/jobs/import" element={<ImportJobs />} />
                 <Route path="/crm" element={<Leads />} />
                 <Route path="/finance" element={<Payments />} />
+                <Route path="/recruitment" element={<Recruitment />} />
+                <Route path="/lms" element={<Lms />} />
+                <Route path="/hr" element={<Hr />} />
                 <Route path="/users" element={<Users />} />
                 <Route path="/audit" element={<AuditLogs />} />
                 <Route path="/roadmap" element={<Roadmap />} />

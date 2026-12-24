@@ -1,6 +1,6 @@
 # Implementation status
 
-_Last updated: 2026-12-24 (build session 1)._
+_Last updated: 2026-12-24 (build session 2)._
 
 This file states what actually runs. It is not a wish list.
 
@@ -20,15 +20,19 @@ This file states what actually runs. It is not a wish list.
 | Sales CRM | Lead creation with duplicate prevention, pipeline with legal transitions only, admin-only assignment with history, notes, follow-ups, job interests, unified timeline |
 | Finance (payments) | Payment records, submission, finance verification, no self-approval, summary figures |
 | Conversion gate | A lead converts only with a VERIFIED payment |
+| Recruitment | Candidates tied to a job, staged workflow with enforced transitions, stage history, pipeline counts |
+| LMS and admissions | Courses (categories), students with generated numbers, enrolments, progress, certificate at 100% |
+| HR | Employees with generated numbers and departments, leave requests with inclusive day count, approve/reject |
+| Credentials self-service | Change-password dialog; changing it signs out every other session |
 | Reports | `/reports/overview` and `/jobs/overview` — live queries, no stored aggregates |
 | UI | Responsive shell with permission-based navigation, overview, jobs, import, CRM, finance, users, audit, roadmap |
 | Delivery | Dockerfiles for API and web, Compose stack, GitHub Actions CI, `.env.example` |
 
 ## Modelled but not exposed
 
-Recruitment operations, LMS and admissions, HR (employees, leave, attendance), documents, invoices and
-ledgers, notifications beyond in-app rows. Their tables, enums and relations exist and are consistent with
-the working modules; the screens, services and workflow rules are next.
+Invoices, receipts and the ledger, batches and their sessions, document storage, attendance marking beyond
+the schema, notifications beyond in-app rows. Their tables, enums and relations exist and are consistent
+with the working modules; the services and screens are next.
 
 ## Blocked / awaiting a person
 
@@ -44,8 +48,9 @@ the working modules; the screens, services and workflow rules are next.
 ## Test status
 
 ```
-unit: 16 passed  (vacancy rules, spreadsheet parsing, validation)
-e2e:  18 passed  (auth, lockout, RBAC, jobs, import, CRM, payments, conversion, audit, Super Admin protection)
+unit: 25 passed  (vacancy rules, spreadsheet parsing/validation, candidate stage workflow, leave day counting)
+e2e:  30 passed  (auth, lockout, RBAC, jobs, import, CRM, payments, conversion, audit, Super Admin protection,
+                 recruitment stages, LMS enrolment/progress/certificate, HR employee/leave)
 ```
 
 ## Honest gaps worth naming

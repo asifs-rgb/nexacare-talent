@@ -31,3 +31,21 @@
 
 Live integrations, production deployment, destructive migrations, outbound messages, payments. All are
 listed as pending in the status file with the reason.
+
+## 2026-12-24 — session 2
+
+| Time (UTC) | Step | Outcome |
+|---|---|---|
+| 09:20 | Owner hit `P1012` (DATABASE_URL without protocol) and asked for all pending work completed | Root cause: hand-edited `.env` line; fixed at source instead of by advice |
+| 09:22 | `scripts/setup.mjs` — one-command setup: creates/repairs `.env`, generates JWT secret, migrates, seeds, prints the activation token | Tested locally |
+| 09:25 | Recruitment module: candidates, stage workflow with legal transitions, stage history, pipeline counts | 5 unit assertions; 5 e2e cases |
+| 09:30 | LMS: courses, students, enrolments, progress with certificate on 100% | 4 e2e cases |
+| 09:33 | HR: employees, departments, leave requests with inclusive day count and approval | 4 unit assertions; 4 e2e cases |
+| 09:36 | UI pages for Recruitment, LMS and HR; sidebar groups; change-password dialog | Built and screenshot-checked |
+| 09:40 | Full suites green | 25 unit, 30 e2e |
+
+### What this session did not do
+
+- No invoice/receipt/ledger screens, document upload, attendance marking, exportable reports.
+- No live integrations (unchanged, still awaiting credentials and approval).
+- No passwords were created or shared: the system never stores a plaintext credential.

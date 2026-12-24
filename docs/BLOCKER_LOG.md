@@ -53,3 +53,14 @@ work.
   executive got 403 on their own leads.
 - **Fix**: added `@RequireAnyPermissions` for alternative capabilities; `@RequirePermissions` still means
   all-of. Covered by the e2e test that sees one lead as a salesperson and zero before assignment.
+
+## B7 — Hand-edited `.env` broke Prisma (`P1012`) · RESOLVED
+
+- **Symptom**: owner's local run failed with "the URL must start with the protocol `postgresql://`".
+- **Diagnosis**: the `DATABASE_URL` line in `apps/api/.env` was edited by hand and ended up malformed
+  (stray quotes/backticks, spaces around `=`, or a pasted link text). Prisma answered `P1012`.
+- **Fix at source**: `npm run setup` (`scripts/setup.mjs`) now creates or repairs `apps/api/.env`, strips
+  smart quotes and backticks, validates the URL, generates a `JWT_SECRET` when the placeholder is still
+  there, runs the migrations and the seed, and prints the activation token. It also explains the three
+  usual database failures (not running, wrong password, database missing) in plain words.
+- **Not fixed by**: asking the owner to re-edit a file by hand.

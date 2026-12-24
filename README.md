@@ -4,10 +4,11 @@ One integrated platform for job discovery, sales CRM, recruitment operations, le
 finance and HR. Built on a single relational model so a lead, a student and an employee are the same
 person, and a job, a payment and a document are shared records rather than copies per module.
 
-**Status: working foundation + first two modules.** This repository runs end to end today —
-authentication, RBAC, audit, Job Discovery (including Excel import) and the Sales CRM with a
-finance-verified conversion gate. The remaining modules have their database model in place and are
-listed with their true state in [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
+**Status: working platform, eight areas live.** This repository runs end to end today — authentication,
+RBAC and audit; Job Discovery (with Excel import); Sales CRM with a finance-verified conversion gate;
+Recruitment; LMS and admissions; HR; users, roles and the audit viewer. Everything else (invoices,
+documents, live integrations, deployment) is listed with its true state in
+[`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
 
 ## Stack
 
@@ -21,60 +22,62 @@ listed with their true state in [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENT
 
 ## Run it locally
 
-### No PostgreSQL installed? Use the bundled one
+### The short way (one command)
 
-With Docker Desktop running, one command gives you a database — no account, no installer:
+```bash
+npm install
+npm run setup     # creates apps/api/.env, applies migrations, seeds roles and prints your activation token
+```
+
+That works on Windows PowerShell, macOS and Linux. `npm run setup` validates the database address, removes the
+usual copy-paste mistakes from `.env`, generates a `JWT_SECRET` when one is missing, migrates, seeds and prints
+the one-time Super Admin token. Then, in two terminals:
+
+```bash
+npm run dev:api     # http://localhost:4000/api
+npm run dev:web     # http://localhost:5173
+```
+
+If the setup prints a database error, it tells you what it is: PostgreSQL not started, wrong password, or the
+database was never created. Point it at another database without opening the file:
+
+```bash
+npm run setup -- --db-url "postgresql://user:password@host:5432/nexacare?schema=public"
+```
+
+### The database
+
+You need a PostgreSQL 16 database. Two ways to get one:
+
+**With Docker Desktop (no install, no account):**
 
 ```bash
 docker compose up -d db
 ```
 
-Then put this line in `apps/api/.env` and run `npm run db:setup`:
+This starts PostgreSQL on `127.0.0.1:5432` with database `nexacare`, user `nexa`, password `change-me` —
+exactly what `.env.example` already points at. The port is bound to loopback only; the credentials are local
+development defaults, so change them in `docker-compose.yml` and in `DATABASE_URL` together before using this
+anywhere else.
 
-```
-DATABASE_URL="postgresql://nexa:change-me@127.0.0.1:5432/nexacare?schema=public"
-```
+**Or a hosted PostgreSQL (Neon, Supabase, Railway, RDS).** Past the provider's connection string into
+`npm run setup -- --db-url "postgresql://..."` — use the pooled/direct connection string the provider shows,
+and add `?schema=public` if it has no query parameters.
 
-The container binds to `127.0.0.1` only, so the database is reachable from your machine and not from
-your network. The credentials are local development defaults (`nexa` / `change-me`) — change them in
-`docker-compose.yml` and in the URL together before using this anywhere but your laptop.
+**Or a PostgreSQL you already have.** Create an empty database called `nexacare` and put its address in
+`apps/api/.env` (see `.env.example` for the shape).
 
-### Or use a PostgreSQL you already have
+### Manual steps, if you want them
 
 ```bash
-# 1. dependencies
-npm install
-
-# 2. configuration
-cp .env.example apps/api/.env
-#    set DATABASE_URL, JWT_SECRET (openssl rand -hex 32) and SUPER_ADMIN_SETUP_TOKEN
-
-# 3. database (PostgreSQL must be running and the database must exist — see below)
-npm run db:setup          # applies migrations, then seeds roles, permissions, course categories and the Super Admin invite
-
-# 4. run (two terminals)
-npm run dev:api           # http://localhost:4000/api
-npm run dev:web           # http://localhost:5173
+cp .env.example apps/api/.env       # on PowerShell: Copy-Item .env.example apps\api\.env
+# edit DATABASE_URL and JWT_SECRET (any random string of 24+ characters)
+npm run db:migrate                  # applies migrations
+npm run db:seed                     # roles, permissions, course categories, Super Admin invite
 ```
 
-**Windows / PowerShell:** PowerShell 5 does not accept `&&` between commands, so either use the single
-`npm run db:setup` script above (npm runs it through cmd, where `&&` works) or run the two steps on separate
-lines:
-
-```powershell
-Copy-Item .env.example apps\api\.env
-npm run db:migrate
-if ($?) { npm run db:seed }
-```
-
-Create the database once before migrating (any of): `createdb nexacare` from a PostgreSQL terminal,
-`Create-Database nexacare` in pgAdmin, or `CREATE DATABASE nexacare;` in `psql`. A fresh clone has no
-`.env` file — it is git-ignored on purpose and is the one manual step after unzipping.
-
-The seed prints a **one-time activation token** for the Super Admin account. Open
-`/activate` in the web app, paste the token and choose a password. No password is ever seeded or
-hardcoded; the token is stored only as a SHA-256 hash and expires in 48 hours.
-Need a fresh token? `npm run bootstrap:admin` re-issues one for an unclaimed account.
+**Windows / PowerShell:** PowerShell 5 does not accept `&&` between two commands — run them on separate lines,
+or use `npm run setup`, which does the whole thing in one go.
 
 ## Test it
 
