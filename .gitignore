@@ -10,3 +10,5 @@ apps/web/dist/
 prisma/dev.db*
 storage/
 uploads/
+
+*.tsbuildinfo
