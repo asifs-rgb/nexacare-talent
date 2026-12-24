@@ -29,14 +29,27 @@ npm install
 cp .env.example apps/api/.env
 #    set DATABASE_URL, JWT_SECRET (openssl rand -hex 32) and SUPER_ADMIN_SETUP_TOKEN
 
-# 3. database
-npm run db:migrate        # applies migrations
-npm run db:seed           # permissions, roles, course categories, integration stubs, Super Admin invite
+# 3. database (PostgreSQL must be running and the database must exist — see below)
+npm run db:setup          # applies migrations, then seeds roles, permissions, course categories and the Super Admin invite
 
 # 4. run (two terminals)
 npm run dev:api           # http://localhost:4000/api
 npm run dev:web           # http://localhost:5173
 ```
+
+**Windows / PowerShell:** PowerShell 5 does not accept `&&` between commands, so either use the single
+`npm run db:setup` script above (npm runs it through cmd, where `&&` works) or run the two steps on separate
+lines:
+
+```powershell
+Copy-Item .env.example apps\api\.env
+npm run db:migrate
+if ($?) { npm run db:seed }
+```
+
+Create the database once before migrating (any of): `createdb nexacare` from a PostgreSQL terminal,
+`Create-Database nexacare` in pgAdmin, or `CREATE DATABASE nexacare;` in `psql`. A fresh clone has no
+`.env` file — it is git-ignored on purpose and is the one manual step after unzipping.
 
 The seed prints a **one-time activation token** for the Super Admin account. Open
 `/activate` in the web app, paste the token and choose a password. No password is ever seeded or
@@ -49,6 +62,9 @@ Need a fresh token? `npm run bootstrap:admin` re-issues one for an unclaimed acc
 npm run test        # unit: vacancy arithmetic, spreadsheet parsing and validation
 npm run test:e2e    # end to end: auth, RBAC, jobs, import, CRM, payments, audit
 ```
+
+Make `TEST_DATABASE_URL` point at a separate database (default
+`postgresql://postgres:postgres@127.0.0.1:5432/nexacare_test`) — the suite resets it.
 
 The e2e suite needs a PostgreSQL database; point `TEST_DATABASE_URL` at it (default
 `postgresql://postgres:postgres@127.0.0.1:5432/nexacare_test`). It resets that database.
