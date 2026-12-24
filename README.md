@@ -1,0 +1,92 @@
+# NexaCare Talent — operations platform
+
+One integrated platform for job discovery, sales CRM, recruitment operations, learning and admissions,
+finance and HR. Built on a single relational model so a lead, a student and an employee are the same
+person, and a job, a payment and a document are shared records rather than copies per module.
+
+**Status: working foundation + first two modules.** This repository runs end to end today —
+authentication, RBAC, audit, Job Discovery (including Excel import) and the Sales CRM with a
+finance-verified conversion gate. The remaining modules have their database model in place and are
+listed with their true state in [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, hand-rolled design system (no UI kit lock-in) |
+| Backend | NestJS 10, TypeScript, REST, global auth + permission guards |
+| Database | PostgreSQL 16, Prisma ORM, additive migrations |
+| Tests | Jest (unit) and Jest + Supertest against a real PostgreSQL database (e2e) |
+| Delivery | Docker Compose, GitHub Actions CI |
+
+## Run it locally
+
+```bash
+# 1. dependencies
+npm install
+
+# 2. configuration
+cp .env.example apps/api/.env
+#    set DATABASE_URL, JWT_SECRET (openssl rand -hex 32) and SUPER_ADMIN_SETUP_TOKEN
+
+# 3. database
+npm run db:migrate        # applies migrations
+npm run db:seed           # permissions, roles, course categories, integration stubs, Super Admin invite
+
+# 4. run (two terminals)
+npm run dev:api           # http://localhost:4000/api
+npm run dev:web           # http://localhost:5173
+```
+
+The seed prints a **one-time activation token** for the Super Admin account. Open
+`/activate` in the web app, paste the token and choose a password. No password is ever seeded or
+hardcoded; the token is stored only as a SHA-256 hash and expires in 48 hours.
+Need a fresh token? `npm run bootstrap:admin` re-issues one for an unclaimed account.
+
+## Test it
+
+```bash
+npm run test        # unit: vacancy arithmetic, spreadsheet parsing and validation
+npm run test:e2e    # end to end: auth, RBAC, jobs, import, CRM, payments, audit
+```
+
+The e2e suite needs a PostgreSQL database; point `TEST_DATABASE_URL` at it (default
+`postgresql://postgres:postgres@127.0.0.1:5432/nexacare_test`). It resets that database.
+
+## Docker
+
+```bash
+cp .env.example .env          # set JWT_SECRET and a strong POSTGRES_PASSWORD
+docker compose up --build
+# web: http://localhost:8080   api: http://localhost:4000/api
+```
+
+Then run the migrations and seed once inside the api container:
+
+```bash
+docker compose exec api npx prisma migrate deploy
+docker compose exec api node dist/../prisma/seed.js   # or: docker compose run --rm api npm run seed
+```
+
+## What is deliberately not switched on
+
+Live Google Sheets synchronisation, telephony, payment gateway, outbound email/WhatsApp and
+public deployment are all built as adapters or configuration and left **inactive** until the owner
+authorises them with real credentials. See [`docs/INTEGRATION_SETUP.md`](docs/INTEGRATION_SETUP.md).
+
+## Documentation
+
+- [System architecture](docs/SYSTEM_ARCHITECTURE.md)
+- [Database design](docs/DATABASE_DESIGN.md)
+- [API reference](docs/API_DOCUMENTATION.md)
+- [Role and permission matrix](docs/RBAC_PERMISSION_MATRIX.md)
+- [Excel import rules](docs/EXCEL_IMPORT_GUIDE.md)
+- [Security guide](docs/SECURITY_GUIDE.md)
+- [Deployment guide](docs/DEPLOYMENT_GUIDE.md)
+- [Integration setup](docs/INTEGRATION_SETUP.md)
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Master task board](docs/MASTER_TASK_BOARD.md) · [Blocker log](docs/BLOCKER_LOG.md) · [Execution log](docs/EXECUTION_LOG.md) · [Decisions](docs/ARCHITECTURE_DECISIONS.md)
+
+## Ownership
+
+NexaCare Talent · platform owner and Super Admin: Shaikh Asif (asif.s@nexacaretalent.com).

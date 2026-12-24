@@ -1,0 +1,1049 @@
+// NexaCare Talent — unified relational model.
+// Conventions: UUID ids, UTC timestamps, Decimal(14,2) for money, explicit status enums,
+// soft delete (deletedAt) on business records, audit trail on every mutation.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────── platform
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum JobStatus {
+  DRAFT
+  OPEN
+  ON_HOLD
+  CLOSED
+  FILLED
+  ARCHIVED
+  NEEDS_REVIEW
+}
+
+enum LeadStatus {
+  NEW
+  ASSIGNED
+  CONTACTED
+  INTERESTED
+  FOLLOW_UP
+  PAYMENT_PENDING
+  CONVERTED
+  LOST
+  NOT_INTERESTED
+  UNREACHABLE
+  ON_HOLD
+}
+
+enum LeadSourceKind {
+  MANUAL
+  EXCEL_IMPORT
+  WEBSITE_FORM
+  REFERRAL
+  EXTERNAL_API
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum CallDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum CallStatus {
+  QUEUED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  NO_ANSWER
+  CANCELLED
+  MANUAL_LOGGED
+}
+
+enum CandidateStage {
+  NEW
+  SCREENING
+  DOCUMENTATION
+  EMPLOYER_REVIEW
+  INTERVIEW
+  OFFER
+  PROCESSING
+  COMPLETED
+  REJECTED
+  WITHDRAWN
+  ON_HOLD
+}
+
+enum PaymentStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  FAILED
+  REJECTED
+  REFUNDED
+  PARTIALLY_PAID
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum EmployeeStatus {
+  PROBATION
+  CONFIRMED
+  NOTICE
+  EXITED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LEAVE
+  HOLIDAY
+  WEEK_OFF
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationState {
+  QUEUED
+  SENT
+  FAILED
+  READ
+}
+
+enum FileOwnerType {
+  LEAD
+  CANDIDATE
+  STUDENT
+  EMPLOYEE
+  INVOICE
+  RECEIPT
+  COURSE
+  IMPORT_SOURCE
+  PLATFORM
+}
+
+enum IntegrationKind {
+  GOOGLE_SHEETS
+  TELEPHONY
+  EMAIL
+  WHATSAPP
+  PAYMENT_GATEWAY
+  STORAGE
+}
+
+enum SyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+  PENDING_APPROVAL
+}
+
+enum ImportBatchStatus {
+  PREVIEW
+  AWAITING_CONFIRMATION
+  COMMITTED
+  FAILED
+  CANCELLED
+}
+
+enum ImportRowDisposition {
+  VALID
+  UPDATED
+  REVIEW
+  CRITICAL_REVIEW
+  DUPLICATE
+  SKIPPED
+  ERROR
+}
+
+model Organization {
+  id             String   @id @default(uuid())
+  name           String
+  legalName      String?
+  website        String?
+  timezone       String   @default("Asia/Kolkata")
+  currency       String   @default("INR")
+  locale         String   @default("en-IN")
+  settings       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  users           User[]
+  employers       Employer[]
+  jobs            Job[]
+  leads           Lead[]
+  courses         Course[]
+  departments     Department[]
+  financeAccounts LedgerAccount[]
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  description String?
+  isSystem    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id          String @id @default(uuid())
+  key         String @unique // e.g. jobs.manage, leads.assign
+  module      String
+  description String?
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                 String     @id @default(uuid())
+  email              String     @unique
+  passwordHash       String?
+  fullName           String
+  phone              String?
+  status             UserStatus @default(INVITED)
+  isSuperAdmin       Boolean    @default(false)
+  mustChangePassword Boolean    @default(true)
+  lastLoginAt        DateTime?
+  failedLoginCount   Int        @default(0)
+  lockedUntil        DateTime?
+  setupTokenHash     String?
+  setupTokenExpires  DateTime?
+  organizationId     String?
+  personId           String?    @unique
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  deletedAt          DateTime?
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  person       Person?       @relation(fields: [personId], references: [id])
+  roles        UserRole[]
+  refreshTokens RefreshToken[]
+  employee     Employee?
+  auditLogs    AuditLog[]
+  notifications Notification[]
+  assignedLeads Lead[]      @relation("LeadAssignee")
+  importedBatches JobImportBatch[]
+
+  @@index([status])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  actorEmail   String?
+  action       String // user.login, job.created, lead.assigned, payment.verified
+  entityType   String
+  entityId     String?
+  metadata     Json     @default("{}")
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// Unified customer/employee identity shared by CRM, Admissions, LMS and HR.
+model Person {
+  id           String   @id @default(uuid())
+  fullName     String
+  phone        String?
+  whatsapp     String?
+  email        String?
+  country      String?
+  city         String?
+  dateOfBirth  DateTime?
+  gender       String?
+  qualification String?
+  experienceYears Int?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user       User?
+  leads      Lead[]
+  candidates Candidate[]
+  students   Student[]
+  employee   Employee?
+
+  @@index([phone])
+  @@index([email])
+}
+
+// ─────────────────────────────────────────────────────────────── job discovery
+
+model Employer {
+  id             String   @id @default(uuid())
+  organizationId String?
+  name           String
+  country        String?
+  website        String?
+  contactName    String?
+  contactEmail   String?
+  contactPhone   String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  jobs         Job[]
+
+  @@unique([name, country])
+}
+
+model Job {
+  id                String    @id @default(uuid())
+  externalJobId     String? // stable id from the source spreadsheet
+  title             String
+  employerId        String?
+  employerNameRaw   String?
+  country           String
+  destination       String?
+  category          String?
+  salaryAmount      Decimal?  @db.Decimal(14, 2)
+  salaryCurrency    String    @default("INR")
+  salaryPeriod      String?
+  qualification     String?
+  experience        String?
+  skills            String[]
+  ageMin            Int?
+  ageMax            Int?
+  genderRequirement String?
+  language          String?
+  benefits          String?
+  accommodation     String?
+  food              String?
+  workingHours      String?
+  totalVacancies    Int       @default(0)
+  filledVacancies   Int       @default(0)
+  status            JobStatus @default(DRAFT)
+  sourceLabel       String?
+  sourcePayload     Json? // untouched source row for provenance
+  organizationId    String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  organization Organization?   @relation(fields: [organizationId], references: [id])
+  employer     Employer?       @relation(fields: [employerId], references: [id])
+  statusHistory JobStatusHistory[]
+  interests    LeadJobInterest[]
+  candidates   Candidate[]
+  importRows   JobImportRow[]
+
+  @@unique([externalJobId])
+  @@index([country])
+  @@index([status])
+  @@index([category])
+}
+
+model JobStatusHistory {
+  id         String    @id @default(uuid())
+  jobId      String
+  fromStatus JobStatus?
+  toStatus   JobStatus
+  reason     String?
+  changedById String?
+  createdAt  DateTime  @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model JobImportMappingProfile {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  isDefault Boolean  @default(false)
+  mapping   Json // { "Job Title": "title", ... }
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  batches JobImportBatch[]
+}
+
+model JobImportBatch {
+  id             String            @id @default(uuid())
+  fileName       String
+  fileHash       String?
+  sheetName      String?
+  status         ImportBatchStatus @default(PREVIEW)
+  mappingProfileId String?
+  totalRows      Int               @default(0)
+  validRows      Int               @default(0)
+  reviewRows     Int               @default(0)
+  errorRows      Int               @default(0)
+  committedRows  Int               @default(0)
+  unknownHeaders Json              @default("[]")
+  summary        Json              @default("{}")
+  createdById    String?
+  committedById  String?
+  committedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  mappingProfile JobImportMappingProfile? @relation(fields: [mappingProfileId], references: [id])
+  createdBy      User?                    @relation(fields: [createdById], references: [id])
+  rows           JobImportRow[]
+}
+
+model JobImportRow {
+  id            String              @id @default(uuid())
+  batchId       String
+  rowNumber     Int
+  disposition   ImportRowDisposition @default(VALID)
+  normalized    Json
+  rawRow        Json
+  issues        Json                @default("[]")
+  jobId         String?
+  createdAt     DateTime            @default(now())
+
+  batch JobImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  job   Job?           @relation(fields: [jobId], references: [id])
+
+  @@index([batchId])
+}
+
+// ─────────────────────────────────────────────────────────────── sales CRM
+
+model Lead {
+  id             String       @id @default(uuid())
+  personId       String
+  organizationId String?
+  status         LeadStatus   @default(NEW)
+  sourceKind     LeadSourceKind @default(MANUAL)
+  sourceDetail   String?
+  countryInterest String?
+  jobCategory    String?
+  qualification  String?
+  experienceYears Int?
+  assignedToId   String?
+  assignedAt     DateTime?
+  lastContactedAt DateTime?
+  nextFollowUpAt DateTime?
+  lostReason     String?
+  convertedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  person       Person    @relation(fields: [personId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  assignedTo   User?     @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  statusHistory LeadStatusHistory[]
+  assignments  LeadAssignment[]
+  notes        LeadNote[]
+  followUps    LeadFollowUp[]
+  interests    LeadJobInterest[]
+  calls        Call[]
+  payments     Payment[]
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([createdAt])
+}
+
+model LeadStatusHistory {
+  id          String     @id @default(uuid())
+  leadId      String
+  fromStatus  LeadStatus?
+  toStatus    LeadStatus
+  reason      String?
+  changedById String?
+  createdAt   DateTime   @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model LeadAssignment {
+  id          String   @id @default(uuid())
+  leadId      String
+  fromUserId  String?
+  toUserId    String?
+  assignedById String
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model LeadNote {
+  id        String   @id @default(uuid())
+  leadId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model LeadFollowUp {
+  id          String         @id @default(uuid())
+  leadId      String
+  dueAt       DateTime
+  status      FollowUpStatus @default(PENDING)
+  note        String?
+  assignedToId String?
+  completedAt DateTime?
+  createdAt   DateTime       @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, status])
+  @@index([dueAt])
+}
+
+model LeadJobInterest {
+  id        String   @id @default(uuid())
+  leadId    String
+  jobId     String
+  level     String? // PRIMARY, ALTERNATE
+  note      String?
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id])
+
+  @@unique([leadId, jobId])
+}
+
+model Call {
+  id             String        @id @default(uuid())
+  leadId         String?
+  direction      CallDirection @default(OUTBOUND)
+  status         CallStatus    @default(QUEUED)
+  provider       String        @default("manual")
+  providerCallId String?
+  agentUserId    String?
+  durationSeconds Int?
+  outcome        String?
+  recordingUrl   String?
+  rawPayload     Json?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  createdAt      DateTime      @default(now())
+
+  lead Lead? @relation(fields: [leadId], references: [id])
+
+  @@index([leadId])
+}
+
+// ─────────────────────────────────────────────────────────────── recruitment
+
+model Candidate {
+  id           String         @id @default(uuid())
+  personId     String
+  jobId        String?
+  stage        CandidateStage @default(NEW)
+  stageChangedAt DateTime     @default(now())
+  recruiterId  String?
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+
+  person Person @relation(fields: [personId], references: [id])
+  job    Job?   @relation(fields: [jobId], references: [id])
+  stageHistory CandidateStageHistory[]
+
+  @@index([stage])
+}
+
+model CandidateStageHistory {
+  id          String         @id @default(uuid())
+  candidateId String
+  fromStage   CandidateStage?
+  toStage     CandidateStage
+  note        String?
+  changedById String?
+  createdAt   DateTime       @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+}
+
+// ─────────────────────────────────────────────────────────────── LMS + admissions
+
+model CourseCategory {
+  id      String   @id @default(uuid())
+  name    String   @unique
+  slug    String   @unique
+  courses Course[]
+}
+
+model Course {
+  id             String   @id @default(uuid())
+  title          String
+  slug           String   @unique
+  categoryId     String?
+  description    String?
+  priceAmount    Decimal? @db.Decimal(14, 2)
+  priceCurrency  String   @default("INR")
+  durationHours  Int?
+  status         String   @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  organizationId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  category     CourseCategory? @relation(fields: [categoryId], references: [id])
+  modules      CourseModule[]
+  batches      Batch[]
+  enrollments  Enrollment[]
+}
+
+model CourseModule {
+  id       String @id @default(uuid())
+  courseId String
+  title    String
+  position Int    @default(0)
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+}
+
+model Lesson {
+  id       String @id @default(uuid())
+  moduleId String
+  title    String
+  content  String?
+  videoUrl String?
+  position Int    @default(0)
+
+  module CourseModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+}
+
+model Batch {
+  id        String   @id @default(uuid())
+  courseId  String
+  name      String
+  trainerId String?
+  startDate DateTime?
+  endDate   DateTime?
+  capacity  Int?
+  createdAt DateTime @default(now())
+
+  course     Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  enrollments Enrollment[]
+  sessions   BatchSession[]
+}
+
+model BatchSession {
+  id        String   @id @default(uuid())
+  batchId   String
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime?
+  location  String?
+
+  batch      Batch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  attendance Attendance[]
+}
+
+model Student {
+  id        String   @id @default(uuid())
+  personId  String   @unique
+  studentNo String   @unique
+  source    String? // CRM lead, enquiry, walk-in
+  createdAt DateTime @default(now())
+
+  person      Person       @relation(fields: [personId], references: [id])
+  enrollments Enrollment[]
+}
+
+model Enrollment {
+  id          String   @id @default(uuid())
+  studentId   String
+  courseId    String
+  batchId     String?
+  status      String   @default("ACTIVE") // ACTIVE | COMPLETED | DROPPED | ON_HOLD
+  progressPct Int      @default(0)
+  enrolledAt  DateTime @default(now())
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course  @relation(fields: [courseId], references: [id])
+  batch      Batch?  @relation(fields: [batchId], references: [id])
+  certificate Certificate?
+
+  @@unique([studentId, courseId])
+}
+
+model Certificate {
+  id           String   @id @default(uuid())
+  enrollmentId String   @unique
+  serial       String   @unique
+  issuedAt     DateTime @default(now())
+  revokedAt    DateTime?
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+}
+
+model Attendance {
+  id        String           @id @default(uuid())
+  sessionId String?
+  employeeId String?
+  status    AttendanceStatus @default(PRESENT)
+  markedAt  DateTime         @default(now())
+  note      String?
+
+  session BatchSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  employee Employee?    @relation(fields: [employeeId], references: [id])
+}
+
+// ─────────────────────────────────────────────────────────────── finance
+
+model Vendor {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  contact   String?
+  createdAt DateTime @default(now())
+  expenses  Expense[]
+}
+
+model ExpenseCategory {
+  id       String    @id @default(uuid())
+  name     String    @unique
+  expenses Expense[]
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  vendorId    String?
+  categoryId  String?
+  amount      Decimal  @db.Decimal(14, 2)
+  currency    String   @default("INR")
+  spentAt     DateTime
+  status      String   @default("RECORDED") // RECORDED | APPROVED | REJECTED | PAID
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  vendor   Vendor?          @relation(fields: [vendorId], references: [id])
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id])
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  reference      String        @unique
+  leadId         String?
+  amount         Decimal       @db.Decimal(14, 2)
+  currency       String        @default("INR")
+  status         PaymentStatus @default(PENDING)
+  method         String? // UPI, BANK_TRANSFER, CARD, CASH
+  gatewayRef     String?
+  submittedById  String?
+  submittedAt    DateTime?
+  verifiedById   String?
+  verifiedAt     DateTime?
+  rejectionReason String?
+  proofFileId    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  lead     Lead?      @relation(fields: [leadId], references: [id])
+  invoice  Invoice?
+  receipt  Receipt?
+  history  PaymentHistory[]
+
+  @@index([status])
+}
+
+model PaymentHistory {
+  id         String        @id @default(uuid())
+  paymentId  String
+  fromStatus PaymentStatus?
+  toStatus   PaymentStatus
+  note       String?
+  actorId    String?
+  createdAt  DateTime      @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+}
+
+model Invoice {
+  id        String        @id @default(uuid())
+  number    String        @unique
+  paymentId String?       @unique
+  amount    Decimal       @db.Decimal(14, 2)
+  currency  String        @default("INR")
+  status    InvoiceStatus @default(DRAFT)
+  issuedAt  DateTime?
+  dueAt     DateTime?
+  createdAt DateTime      @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  lines   InvoiceLine[]
+}
+
+model InvoiceLine {
+  id          String  @id @default(uuid())
+  invoiceId   String
+  description String
+  quantity    Int     @default(1)
+  unitPrice   Decimal @db.Decimal(14, 2)
+  taxRatePct  Decimal @default(0) @db.Decimal(5, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model Receipt {
+  id        String   @id @default(uuid())
+  number    String   @unique
+  paymentId String?  @unique
+  amount    Decimal  @db.Decimal(14, 2)
+  issuedAt  DateTime @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+}
+
+model LedgerAccount {
+  id             String   @id @default(uuid())
+  code           String
+  name           String
+  type           String // ASSET | LIABILITY | EQUITY | INCOME | EXPENSE
+  organizationId String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  lines        JournalLine[]
+
+  @@unique([organizationId, code])
+}
+
+model JournalEntry {
+  id          String     @id @default(uuid())
+  reference   String?
+  description String
+  postedAt    DateTime   @default(now())
+  postedById  String?
+  reversedAt  DateTime?
+  reversalOf  String?
+  createdAt   DateTime   @default(now())
+
+  lines JournalLine[]
+}
+
+model JournalLine {
+  id        String  @id @default(uuid())
+  entryId   String
+  accountId String
+  debit     Decimal @default(0) @db.Decimal(14, 2)
+  credit    Decimal @default(0) @db.Decimal(14, 2)
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id])
+
+  @@index([entryId])
+}
+
+// ─────────────────────────────────────────────────────────────── HR
+
+model Department {
+  id             String   @id @default(uuid())
+  name           String
+  organizationId String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  employees    Employee[]
+
+  @@unique([organizationId, name])
+}
+
+model Designation {
+  id        String     @id @default(uuid())
+  title     String     @unique
+  employees Employee[]
+}
+
+model Employee {
+  id              String         @id @default(uuid())
+  employeeNo      String         @unique
+  personId        String         @unique
+  userId          String?        @unique
+  departmentId    String?
+  designationId   String?
+  reportingToId   String?
+  joinedAt        DateTime?
+  status          EmployeeStatus @default(PROBATION)
+  exitDate        DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  person      Person       @relation(fields: [personId], references: [id])
+  user        User?        @relation(fields: [userId], references: [id])
+  department  Department?  @relation(fields: [departmentId], references: [id])
+  designation Designation? @relation(fields: [designationId], references: [id])
+  reportingTo Employee?    @relation("ReportsTo", fields: [reportingToId], references: [id])
+  reports     Employee[]   @relation("ReportsTo")
+  leaveRequests LeaveRequest[]
+  attendance  Attendance[]
+}
+
+model LeaveRequest {
+  id         String      @id @default(uuid())
+  employeeId String
+  type       String      @default("CASUAL")
+  fromDate   DateTime
+  toDate     DateTime
+  days       Decimal     @db.Decimal(4, 1)
+  reason     String?
+  status     LeaveStatus @default(PENDING)
+  decidedById String?
+  decidedAt  DateTime?
+  createdAt  DateTime    @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────── platform services
+
+model Notification {
+  id        String              @id @default(uuid())
+  userId    String?
+  channel   NotificationChannel @default(IN_APP)
+  state     NotificationState   @default(QUEUED)
+  title     String
+  body      String
+  link      String?
+  meta      Json                @default("{}")
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, state])
+}
+
+model FileAsset {
+  id           String        @id @default(uuid())
+  ownerType    FileOwnerType
+  ownerId      String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String        @unique
+  checksum     String?
+  visibility   String        @default("PRIVATE")
+  uploadedById String?
+  createdAt    DateTime      @default(now())
+  deletedAt    DateTime?
+
+  @@index([ownerType, ownerId])
+}
+
+model IntegrationConfig {
+  id         String          @id @default(uuid())
+  kind       IntegrationKind
+  provider   String
+  isEnabled  Boolean         @default(false)
+  config     Json            @default("{}") // non-secret settings only
+  secretRef  String? // pointer to a secret store entry, never the secret itself
+  lastRunAt  DateTime?
+  lastStatus String?
+  updatedAt  DateTime        @updatedAt
+
+  syncRuns SyncRun[]
+
+  @@unique([kind, provider])
+}
+
+model SyncRun {
+  id           String        @id @default(uuid())
+  integrationId String
+  status       SyncRunStatus @default(PENDING_APPROVAL)
+  startedAt    DateTime      @default(now())
+  finishedAt   DateTime?
+  rowsRead     Int           @default(0)
+  rowsUpserted Int           @default(0)
+  rowsReview   Int           @default(0)
+  error        String?
+
+  integration IntegrationConfig @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+}

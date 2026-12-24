@@ -1,0 +1,21 @@
+{
+  "name": "nexacare-talent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NexaCare Talent — unified business operations platform (jobs, CRM, recruitment, LMS, finance, HR)",
+  "workspaces": ["apps/*"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "db:generate": "npm -w @nexa/api exec prisma generate",
+    "db:migrate": "npm -w @nexa/api exec prisma migrate dev",
+    "db:deploy": "npm -w @nexa/api exec prisma migrate deploy",
+    "db:seed": "npm -w @nexa/api run seed",
+    "bootstrap:admin": "npm -w @nexa/api run bootstrap",
+    "dev:api": "npm -w @nexa/api run start:dev",
+    "dev:web": "npm -w @nexa/web run dev",
+    "build": "npm -w @nexa/api run build && npm -w @nexa/web run build",
+    "test": "npm -w @nexa/api run test",
+    "test:e2e": "npm -w @nexa/api run test:e2e",
+    "lint": "npm -w @nexa/api run lint"
+  }
+}
