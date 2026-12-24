@@ -96,7 +96,7 @@ export class AuthService {
       throw new BadRequestException('Password does not meet the policy.');
     }
     const email = dto.email.trim().toLowerCase();
-    const tokenHash = hashToken(dto.token.trim());
+    const tokenHash = hashToken(dto.token.replace(/\s+/g, ''));
 
     const invited = await this.prisma.user.findFirst({
       where: { email, setupTokenHash: tokenHash, passwordHash: null },

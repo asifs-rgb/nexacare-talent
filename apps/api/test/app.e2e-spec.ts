@@ -552,3 +552,114 @@ describe('HR', () => {
       .expect(400);
   });
 });
+
+describe('lead import and user lifecycle', () => {
+  it('previews a lead sheet, flags duplicates and imports only valid rows', async () => {
+    const buffer = workbook([
+      ['Name', 'Mobile Number', 'Email', 'Interested Country', 'Remarks'],
+      ['Ramesh Kumar', '+919812345678', '', 'UAE', 'Existing lead — should be flagged duplicate'],
+      ['Suresh Patel', '+919876543210', 'suresh@example.test', 'Qatar', 'Fresh enquiry'],
+      ['No Contact', '', '', 'Oman', 'Missing phone and email'],
+    ]);
+
+    const preview = await request(http)
+      .post('/api/crm/leads/import/preview')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .attach('file', buffer, 'leads.xlsx')
+      .expect(201);
+
+    expect(preview.body.counts.totalRows).toBe(3);
+    expect(preview.body.counts.validRows).toBe(1);
+    expect(preview.body.counts.duplicateRows).toBe(1);
+    expect(preview.body.counts.reviewRows).toBe(1);
+
+    const valid = preview.body.rows.filter((r: any) => r.disposition === 'VALID').map((r: any) => r.row);
+    const committed = await request(http)
+      .post('/api/crm/leads/import/commit')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ rows: valid, fileName: 'leads.xlsx' })
+      .expect(201);
+    expect(committed.body.created).toBe(1);
+
+    const imported = await prisma.lead.findFirst({ where: { person: { fullName: 'Suresh Patel' } }, include: { person: true } });
+    expect(imported?.sourceKind).toBe('EXCEL_IMPORT');
+    expect(imported?.person.phone).toBe('+919876543210');
+
+    // Re-sending the same rows must not create a second lead.
+    const again = await request(http)
+      .post('/api/crm/leads/import/commit')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ rows: valid, fileName: 'leads.xlsx' })
+      .expect(201);
+    expect(again.body.created).toBe(0);
+    expect(again.body.skipped).toBe(1);
+  });
+
+  it('lets an activation token be pasted with stray spaces or line breaks', async () => {
+    const invite = await request(http)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'spaced@nexacaretalent.test', fullName: 'Spaced Token', roles: ['SALES_EXECUTIVE'] })
+      .expect(201);
+
+    const messy = `  ${invite.body.activation.token.slice(0, 30)}\n${invite.body.activation.token.slice(30)}  `;
+    const activated = await request(http)
+      .post('/api/auth/bootstrap')
+      .send({ token: messy, email: 'spaced@nexacaretalent.test', password: 'SpacedPassword#2026' })
+      .expect(201);
+    expect(activated.body.user.email).toBe('spaced@nexacaretalent.test');
+  });
+
+  it('re-inviting a removed email restores the same account instead of failing', async () => {
+    const invited = await request(http)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'returning@nexacaretalent.test', fullName: 'Returning Person', roles: ['SALES_EXECUTIVE'] })
+      .expect(201);
+    const userId = invited.body.id;
+
+    await request(http).delete(`/api/users/${userId}`).set('Authorization', `Bearer ${superAdminToken}`).expect(200);
+
+    const deletedList = await request(http)
+      .get('/api/users?deleted=1')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .expect(200);
+    expect(deletedList.body.rows.some((u: any) => u.id === userId)).toBe(true);
+
+    const again = await request(http)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'returning@nexacaretalent.test', fullName: 'Returning Person', roles: ['SALES_MANAGER'] })
+      .expect(201);
+    expect(again.body.id).toBe(userId);
+    expect(again.body.restored).toBe(true);
+
+    const active = await request(http)
+      .post('/api/auth/bootstrap')
+      .send({ token: again.body.activation.token, email: 'returning@nexacaretalent.test', password: 'ReturningPass#2026' })
+      .expect(201);
+    expect(active.body.user.roles).toContain('SALES_MANAGER');
+  });
+
+  it('restores a deleted account directly, with a fresh token', async () => {
+    const invited = await request(http)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'directrestore@nexacaretalent.test', fullName: 'Direct Restore', roles: ['HR_EXECUTIVE'] })
+      .expect(201);
+    await request(http).delete(`/api/users/${invited.body.id}`).set('Authorization', `Bearer ${superAdminToken}`).expect(200);
+
+    const restored = await request(http)
+      .post(`/api/users/${invited.body.id}/restore`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .expect(201);
+    expect(restored.body.status).toBe('INVITED');
+    expect(restored.body.activation.token).toHaveLength(64);
+
+    const activated = await request(http)
+      .post('/api/auth/bootstrap')
+      .send({ token: restored.body.activation.token, email: 'directrestore@nexacaretalent.test', password: 'RestorePass#2026' })
+      .expect(201);
+    expect(activated.body.user.roles).toContain('HR_EXECUTIVE');
+  });
+});

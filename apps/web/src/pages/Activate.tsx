@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { ApiFailure } from '../lib/api';
 
@@ -7,8 +7,9 @@ const POLICY = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{12,72}$/;
 
 export function Activate() {
   const { bootstrap } = useAuth();
-  const [token, setToken] = useState('');
-  const [email, setEmail] = useState('');
+  const [params] = useSearchParams();
+  const [token, setToken] = useState(params.get('token') ?? '');
+  const [email, setEmail] = useState(params.get('email') ?? '');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -28,7 +29,7 @@ export function Activate() {
     }
     setBusy(true);
     try {
-      await bootstrap(token.trim(), email.trim(), password, fullName.trim() || undefined);
+      await bootstrap(token.replace(/\s+/g, ''), email.trim(), password, fullName.trim() || undefined);
     } catch (err) {
       setError(err instanceof ApiFailure ? err.error.message : 'Activation failed. Check the token and try again.');
     } finally {
@@ -50,7 +51,14 @@ export function Activate() {
           {error ? <div className="error-box">{error}</div> : null}
           <div className="field">
             <label className="label">Activation token</label>
-            <input className="input mono" value={token} onChange={(e) => setToken(e.target.value)} required />
+            <textarea
+              className="textarea mono"
+              rows={2}
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Paste the 64-character token from your invitation"
+              required
+            />
           </div>
           <div className="field">
             <label className="label">Work email</label>

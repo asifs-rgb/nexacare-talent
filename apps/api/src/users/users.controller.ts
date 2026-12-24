@@ -31,6 +31,12 @@ export class UsersController {
     return this.users.setRoles(id, dto.roles, actor);
   }
 
+  @Post('users/:id/restore')
+  @RequirePermissions('users.manage')
+  restore(@Param('id') id: string, @Actor() actor: AuthenticatedActor) {
+    return this.users.restore(id, actor);
+  }
+
   @Post('users/:id/reissue-invitation')
   @RequirePermissions('users.manage')
   reissue(@Param('id') id: string, @Actor() actor: AuthenticatedActor) {

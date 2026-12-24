@@ -7,6 +7,7 @@ import { Overview } from './pages/Overview';
 import { Jobs } from './pages/Jobs';
 import { ImportJobs } from './pages/ImportJobs';
 import { Leads } from './pages/Leads';
+import { LeadsImport } from './pages/LeadsImport';
 import { Payments } from './pages/Payments';
 import { Users } from './pages/Users';
 import { AuditLogs } from './pages/AuditLogs';
@@ -41,6 +42,7 @@ export function App() {
                 <Route path="/jobs" element={<Jobs />} />
                 <Route path="/jobs/import" element={<ImportJobs />} />
                 <Route path="/crm" element={<Leads />} />
+                <Route path="/crm/import" element={<LeadsImport />} />
                 <Route path="/finance" element={<Payments />} />
                 <Route path="/recruitment" element={<Recruitment />} />
                 <Route path="/lms" element={<Lms />} />

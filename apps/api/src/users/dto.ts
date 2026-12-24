@@ -20,4 +20,5 @@ export class ListUsersDto {
   @IsOptional() @IsString() q?: string;
   @IsOptional() @IsEnum(UserStatus) status?: UserStatus;
   @IsOptional() @IsIn(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) page?: string;
+  @IsOptional() @IsIn(['0', '1', 'true', 'false']) deleted?: string;
 }

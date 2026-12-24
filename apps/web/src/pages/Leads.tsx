@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ApiFailure, get, patch, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Empty, ErrorBox, PageHead, Status } from '../components/bi';
@@ -78,11 +79,18 @@ export function Leads() {
         title="Sales CRM"
         subtitle="Admin assigns leads; a salesperson sees only their own. Conversion needs a payment finance has verified."
         actions={
-          can('leads.create') ? (
-            <button className="btn primary" onClick={() => setShowCreate(true)}>
-              Add lead
-            </button>
-          ) : null
+          <>
+            {can('leads.import') ? (
+              <Link className="btn" to="/crm/import">
+                Import Excel / CSV
+              </Link>
+            ) : null}
+            {can('leads.create') ? (
+              <button className="btn primary" onClick={() => setShowCreate(true)}>
+                Add lead
+              </button>
+            ) : null}
+          </>
         }
       />
 
@@ -192,7 +200,11 @@ function LeadPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
   const { can } = useAuth();
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [users, setUsers] = useState<Array<{ id: string; fullName: string }>>([]);
+  const [jobs, setJobs] = useState<Array<{ id: string; title: string; country: string }>>([]);
   const [note, setNote] = useState('');
+  const [followUpAt, setFollowUpAt] = useState('');
+  const [followUpNote, setFollowUpNote] = useState('');
+  const [jobToLink, setJobToLink] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -207,6 +219,11 @@ function LeadPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
     void load();
     if (can('leads.assign')) {
       get<Array<{ id: string; fullName: string }>>('/crm/leads/assignable-users').then(setUsers).catch(() => setUsers([]));
+    }
+    if (can('jobs.view')) {
+      get<{ rows: Array<{ id: string; title: string; country: string }> }>('/jobs?perPage=100')
+        .then((res) => setJobs(res.rows))
+        .catch(() => setJobs([]));
     }
   }, [load, can]);
 
@@ -237,6 +254,39 @@ function LeadPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
       onChanged();
     } catch (err) {
       setError(err instanceof ApiFailure ? err.error.message : 'Conversion is not allowed yet.');
+    }
+  };
+
+  const addFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!followUpAt) return;
+    try {
+      await post(`/crm/leads/${id}/follow-ups`, { dueAt: new Date(followUpAt).toISOString(), note: followUpNote || undefined });
+      setFollowUpAt('');
+      setFollowUpNote('');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not add the follow-up.');
+    }
+  };
+
+  const completeFollowUp = async (followUpId: string) => {
+    try {
+      await patch(`/crm/leads/${id}/follow-ups/${followUpId}/complete`, {});
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not complete the follow-up.');
+    }
+  };
+
+  const linkJob = async () => {
+    if (!jobToLink) return;
+    try {
+      await post(`/crm/leads/${id}/job-interests`, { jobId: jobToLink });
+      setJobToLink('');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not link the job.');
     }
   };
 
@@ -324,9 +374,66 @@ function LeadPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
                   <button className="btn">Add note</button>
                 </form>
 
-                {lead.interests.length ? (
-                  <div>
-                    <h3 style={{ marginBottom: 8 }}>Job interests</h3>
+                <div>
+                  <h3 style={{ marginBottom: 8 }}>Follow-ups</h3>
+                  {lead.followUps.length ? (
+                    <div className="stack" style={{ marginBottom: 8 }}>
+                      {lead.followUps.map((f) => (
+                        <div key={f.id} className="spread">
+                          <span className="small">
+                            {when(f.dueAt)}
+                            {f.note ? ` — ${f.note}` : ''}
+                          </span>
+                          <span className="row">
+                            <Status value={f.status} />
+                            {f.status === 'PENDING' ? (
+                              <button className="btn sm" onClick={() => void completeFollowUp(f.id)}>
+                                Done
+                              </button>
+                            ) : null}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <form className="row" onSubmit={addFollowUp}>
+                    <input
+                      className="input"
+                      type="datetime-local"
+                      style={{ maxWidth: 220 }}
+                      value={followUpAt}
+                      onChange={(e) => setFollowUpAt(e.target.value)}
+                      required
+                    />
+                    <input
+                      className="input"
+                      style={{ flex: 1, minWidth: 140 }}
+                      placeholder="Follow-up note"
+                      value={followUpNote}
+                      onChange={(e) => setFollowUpNote(e.target.value)}
+                    />
+                    <button className="btn">Add follow-up</button>
+                  </form>
+                </div>
+
+                <div>
+                  <h3 style={{ marginBottom: 8 }}>Job interests</h3>
+                  {jobs.length ? (
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <select className="select" style={{ flex: 1 }} value={jobToLink} onChange={(e) => setJobToLink(e.target.value)}>
+                        <option value="">Link a job…</option>
+                        {jobs.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.title} — {j.country}
+                          </option>
+                        ))}
+                      </select>
+                      <button className="btn" onClick={() => void linkJob()} disabled={!jobToLink}>
+                        Link job
+                      </button>
+                    </div>
+                  ) : null}
+                  {lead.interests.length ? (
                     <div className="stack">
                       {lead.interests.map((i) => (
                         <div key={i.id} className="spread">
@@ -337,8 +444,8 @@ function LeadPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
                         </div>
                       ))}
                     </div>
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
 
                 {lead.payments.length ? (
                   <div>

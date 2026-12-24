@@ -49,3 +49,20 @@ listed as pending in the status file with the reason.
 - No invoice/receipt/ledger screens, document upload, attendance marking, exportable reports.
 - No live integrations (unchanged, still awaiting credentials and approval).
 - No passwords were created or shared: the system never stores a plaintext credential.
+
+## 2026-12-24 — session 3 (owner feedback)
+
+| Item | Outcome |
+|---|---|
+| Lead import | Excel/CSV upload → preview → duplicate detection → confirm; source recorded as EXCEL_IMPORT |
+| Deleted user | Show deleted list; restore the same account with a fresh token; re-inviting a removed email restores instead of failing |
+| Activation flow | Token with stray whitespace accepted; token + link shown with copy buttons; reissue invitation button; activation link pre-fills the page |
+| CRM buttons | Follow-up add/complete and job-interest linking added to the lead panel |
+| Finance | Record payment and submit buttons were added earlier this session (c8eab22) |
+| Tests | 31 unit, 34 end-to-end |
+
+### Still open (discussed, not built yet)
+
+Website enquiry form, Meta Lead Ads and WhatsApp intake with automatic assignment by language/region; invoice and
+receipt documents; partial-payment view; refunds; report exports; attendance marking; document storage; live
+integrations; deployment.

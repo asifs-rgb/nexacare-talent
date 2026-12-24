@@ -12,7 +12,14 @@ interface UserRow {
   isSuperAdmin: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  deletedAt: string | null;
   roles: Array<{ key: string; name: string }>;
+}
+
+interface IssuedToken {
+  email: string;
+  token: string;
+  title: string;
 }
 
 interface RoleRow {
@@ -31,12 +38,14 @@ export function Users() {
   const [showInvite, setShowInvite] = useState(false);
   const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [roleFilter, setRoleFilter] = useState('');
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [issued, setIssued] = useState<IssuedToken | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
       const [users, roleList] = await Promise.all([
-        get<{ rows: UserRow[] }>('/users'),
+        get<{ rows: UserRow[] }>(`/users${showDeleted ? '?deleted=1' : ''}`),
         can('users.manage') ? get<RoleRow[]>('/roles') : Promise.resolve([]),
       ]);
       setRows(users.rows);
@@ -44,7 +53,7 @@ export function Users() {
     } catch (err) {
       setError(err instanceof ApiFailure ? err.error.message : 'Could not load users.');
     }
-  }, [can]);
+  }, [can, showDeleted]);
 
   useEffect(() => {
     void load();
@@ -56,6 +65,27 @@ export function Users() {
       await load();
     } catch (err) {
       setError(err instanceof ApiFailure ? err.error.message : 'Could not change the account status.');
+    }
+  };
+
+  const reissue = async (user: UserRow) => {
+    try {
+      const res = await post<{ id: string; activation: { token: string } }>(`/users/${user.id}/reissue-invitation`, {});
+      setIssued({ email: user.email, token: res.activation.token, title: 'New activation link' });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not reissue the invitation.');
+    }
+  };
+
+  const restore = async (user: UserRow) => {
+    try {
+      const res = await post<{ id: string; email: string; activation: { token: string } }>(`/users/${user.id}/restore`, {});
+      setIssued({ email: res.email, token: res.activation.token, title: 'Account restored' });
+      setShowDeleted(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not restore the account.');
     }
   };
 
@@ -87,14 +117,20 @@ export function Users() {
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">
           <h2>People</h2>
-          <select className="select" style={{ maxWidth: 220 }} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-            <option value="">All roles</option>
-            {roles.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          <div className="row">
+            <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+              Show deleted
+            </label>
+            <select className="select" style={{ maxWidth: 220 }} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+              <option value="">All roles</option>
+              {roles.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className="table-wrap">
           {rows?.length ? (
@@ -121,17 +157,26 @@ export function Users() {
                       </td>
                       <td className="small">{u.roles.map((r) => r.name).join(', ')}</td>
                       <td>
-                        <Status value={u.status} />
+                        {u.deletedAt ? <span className="badge red">deleted {when(u.deletedAt)}</span> : <Status value={u.status} />}
                       </td>
                       <td className="muted small">{u.lastLoginAt ? when(u.lastLoginAt) : 'Never'}</td>
                       <td>
                         {u.isSuperAdmin ? (
                           <span className="muted small">protected</span>
+                        ) : u.deletedAt ? (
+                          <button className="btn sm primary" onClick={() => void restore(u)}>
+                            Restore
+                          </button>
                         ) : (
                           <div className="row">
                             {can('roles.manage') ? (
                               <button className="btn sm" onClick={() => setEditUser(u)}>
                                 Roles
+                              </button>
+                            ) : null}
+                            {u.status === 'INVITED' ? (
+                              <button className="btn sm" onClick={() => void reissue(u)}>
+                                Reissue link
                               </button>
                             ) : null}
                             {u.status === 'ACTIVE' ? (
@@ -183,6 +228,8 @@ export function Users() {
         </div>
       </div>
 
+      {issued ? <TokenDialog issued={issued} onClose={() => setIssued(null)} /> : null}
+
       {editUser ? (
         <EditRoles
           user={editUser}
@@ -200,7 +247,7 @@ export function Users() {
           roles={roles}
           onClose={() => setShowInvite(false)}
           onCreated={(token, email) => {
-            setNotice(`Activation token for ${email}: ${token} — share it securely; it works once and expires in 48 hours.`);
+            setIssued({ email, token, title: 'Account invited' });
             void load();
           }}
         />
@@ -355,6 +402,63 @@ function EditRoles({ user, roles, onClose, onSaved }: { user: UserRow; roles: Ro
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+
+function TokenDialog({ issued, onClose }: { issued: IssuedToken; onClose: () => void }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const link = `${window.location.origin}/activate?token=${issued.token}&email=${encodeURIComponent(issued.email)}`;
+
+  const copy = async (what: 'token' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(what === 'token' ? issued.token : link);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      setCopied(null);
+    }
+  };
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="card modal" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <h2>{issued.title}</h2>
+          <button className="btn sm ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <div className="card-body stack">
+          <p className="muted small">
+            Send this to <strong>{issued.email}</strong> through a private channel. The token works once and expires in
+            48 hours. Opening the link fills the token and email automatically.
+          </p>
+          <div className="field">
+            <label className="label">Activation link</label>
+            <div className="row">
+              <input className="input mono" readOnly value={link} style={{ flex: 1 }} />
+              <button className="btn" onClick={() => void copy('link')}>
+                {copied === 'link' ? 'Copied' : 'Copy link'}
+              </button>
+            </div>
+          </div>
+          <div className="field">
+            <label className="label">Activation token</label>
+            <div className="row">
+              <input className="input mono" readOnly value={issued.token} style={{ flex: 1, fontSize: 15, letterSpacing: 0.5 }} />
+              <button className="btn" onClick={() => void copy('token')}>
+                {copied === 'token' ? 'Copied' : 'Copy token'}
+              </button>
+            </div>
+          </div>
+          <p className="muted small">
+            The user opens the link (or /activate), chooses a password of at least 12 characters with one capital, one
+            small letter and a number.
+          </p>
+        </div>
       </div>
     </div>
   );

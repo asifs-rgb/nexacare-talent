@@ -11,11 +11,12 @@ const INVITE_TTL_HOURS = 48;
 export class UsersService {
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService) {}
 
-  async list(query: { q?: string; status?: UserStatus; page?: string }) {
+  async list(query: { q?: string; status?: UserStatus; page?: string; deleted?: string }) {
     const page = Math.max(1, Number(query.page ?? 1));
     const perPage = 20;
+    const showDeleted = query.deleted === '1' || query.deleted === 'true';
     const where = {
-      deletedAt: null,
+      deletedAt: showDeleted ? { not: null } : null,
       ...(query.status ? { status: query.status } : {}),
       ...(query.q
         ? {
@@ -51,6 +52,7 @@ export class UsersService {
         isSuperAdmin: u.isSuperAdmin,
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
+        deletedAt: u.deletedAt,
         roles: u.roles.map((r) => ({ key: r.role.key, name: r.role.name })),
       })),
     };
@@ -84,6 +86,54 @@ export class UsersService {
     }
 
     const invitation = AuthService.makeInvitation(INVITE_TTL_HOURS);
+
+    if (existing && existing.deletedAt) {
+      // The email already belongs to a removed account: bring that same account back with a fresh
+      // invitation instead of creating a second record for the same person.
+      const restored = await this.prisma.$transaction(async (tx) => {
+        await tx.userRole.deleteMany({ where: { userId: existing.id } });
+        await tx.user.update({
+          where: { id: existing.id },
+          data: {
+            deletedAt: null,
+            status: UserStatus.INVITED,
+            mustChangePassword: true,
+            fullName: dto.fullName.trim(),
+            phone: dto.phone?.trim() || null,
+            passwordHash: null,
+            failedLoginCount: 0,
+            lockedUntil: null,
+            setupTokenHash: invitation.tokenHash,
+            setupTokenExpires: invitation.expiresAt,
+            roles: { create: roles.map((r) => ({ roleId: r.id })) },
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            actorEmail: actor.email,
+            action: 'user.restored_on_invite',
+            entityType: 'user',
+            entityId: existing.id,
+            metadata: { roles: dto.roles },
+          },
+        });
+        return existing.id;
+      });
+
+      return {
+        id: restored,
+        email,
+        status: UserStatus.INVITED,
+        restored: true,
+        activation: {
+          token: invitation.token,
+          expiresAt: invitation.expiresAt,
+          endpoint: 'POST /auth/bootstrap',
+          note: 'This email belonged to a removed account — that same account was restored. The token works once.',
+        },
+      };
+    }
 
     const user = await this.prisma.user.create({
       data: {
@@ -182,6 +232,48 @@ export class UsersService {
       },
     });
     return { id: userId, roles: roleKeys };
+  }
+
+  /** Bring a removed account back, keeping its history and audit trail, with a fresh invitation. */
+  async restore(userId: string, actor: AuthenticatedActor) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+    if (!user) throw new NotFoundException('User not found.');
+    if (!user.deletedAt) throw new BadRequestException('This account is not deleted — nothing to restore.');
+
+    const invitation = AuthService.makeInvitation(INVITE_TTL_HOURS);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        deletedAt: null,
+        status: UserStatus.INVITED,
+        mustChangePassword: true,
+        passwordHash: null,
+        failedLoginCount: 0,
+        lockedUntil: null,
+        setupTokenHash: invitation.tokenHash,
+        setupTokenExpires: invitation.expiresAt,
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: 'user.restored',
+        entityType: 'user',
+        entityId: userId,
+      },
+    });
+    return {
+      id: userId,
+      email: user.email,
+      status: UserStatus.INVITED,
+      activation: {
+        token: invitation.token,
+        expiresAt: invitation.expiresAt,
+        endpoint: 'POST /auth/bootstrap',
+        note: 'Share this activation token (or the activation link) with the user. It works once and expires in 48 hours.',
+      },
+    };
   }
 
   async remove(userId: string, actor: AuthenticatedActor) {

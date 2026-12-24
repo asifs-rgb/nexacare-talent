@@ -1,11 +1,30 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Actor, AuthenticatedActor, RequireAnyPermissions, RequirePermissions } from '../common/decorators';
 import { AddNoteDto, AssignLeadDto, ChangeStatusDto, CreateLeadDto, FollowUpDto, LinkJobDto, ListLeadsDto } from './dto';
 import { LeadsService } from './leads.service';
+import { LeadImportService } from './lead-import.service';
 
 @Controller('crm/leads')
 export class LeadsController {
-  constructor(private readonly leads: LeadsService) {}
+  constructor(private readonly leads: LeadsService, private readonly leadImport: LeadImportService) {}
+
+  @Post('import/preview')
+  @RequirePermissions('leads.import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  importPreview(@UploadedFile() file: { originalname: string; buffer: Buffer; size: number } | undefined) {
+    return this.leadImport.preview(file as never);
+  }
+
+  @Post('import/commit')
+  @RequirePermissions('leads.import')
+  importCommit(
+    @Body() body: { rows: any[]; fileName?: string },
+    @Actor() actor: AuthenticatedActor,
+  ) {
+    if (!Array.isArray(body?.rows)) throw new BadRequestException('Send the rows from the preview to import.');
+    return this.leadImport.commit(body.rows, body.fileName?.trim() || 'leads file', actor);
+  }
 
   @Get()
   @RequireAnyPermissions('leads.view_all', 'leads.view_assigned')

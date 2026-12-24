@@ -30,6 +30,8 @@ Statuses: `NOT_STARTED` · `IN_PROGRESS` · `COMPLETED` · `BLOCKED` · `PENDING
 | 3.4 | Audit log + audit viewer | COMPLETED |
 | 3.5 | Notifications model + in-app rows on assignment | COMPLETED |
 | 3.6 | Custom role management UI | NOT_STARTED |
+| 3.8 | Restore deleted user, re-invite same email, reissue link, copy token/link | COMPLETED |
+| 3.9 | Activation token whitespace tolerance + activation link prefill | COMPLETED |
 | 3.7 | MFA | NOT_STARTED |
 
 ## Phase 4 — Job Discovery
@@ -54,7 +56,7 @@ Statuses: `NOT_STARTED` · `IN_PROGRESS` · `COMPLETED` · `BLOCKED` · `PENDING
 | 5.2 | Admin-only assignment with history | COMPLETED |
 | 5.3 | Pipeline transitions (server-enforced) | COMPLETED |
 | 5.4 | Notes, follow-ups, job interests, timeline | COMPLETED |
-| 5.5 | Lead import from Excel | NOT_STARTED |
+| 5.5 | Lead import from Excel / CSV (preview, duplicates, confirm) | COMPLETED |
 | 5.6 | Telephony: click-to-call + call logs | PENDING_EXTERNAL_CONFIGURATION |
 | 5.7 | Lead documents upload | NOT_STARTED |
 | 5.8 | SLA and sales performance reports | NOT_STARTED |
