@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiFailure, get, patch } from '../lib/api';
+import { ApiFailure, get, patch, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Empty, ErrorBox, PageHead, Status, Stat } from '../components/bi';
 import { money, titleCase } from '../lib/format';
@@ -28,6 +28,7 @@ export function Payments() {
   const [rows, setRows] = useState<Payment[] | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -44,6 +45,15 @@ export function Payments() {
     void load();
   }, [load]);
 
+  const submitPayment = async (payment: Payment) => {
+    try {
+      await patch(`/finance/payments/${payment.id}/submit`, {});
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'The payment could not be submitted.');
+    }
+  };
+
   const decide = async (payment: Payment, approve: boolean) => {
     try {
       await patch(`/finance/payments/${payment.id}/verify`, { approve, reason: approve ? undefined : 'Rejected by finance' });
@@ -58,6 +68,13 @@ export function Payments() {
       <PageHead
         title="Finance"
         subtitle="Payments are verified by finance — the person who submitted one cannot approve it, and only a verified payment converts a lead."
+        actions={
+          can('payments.submit') ? (
+            <button className="btn primary" onClick={() => setShowCreate(true)}>
+              Record payment
+            </button>
+          ) : null
+        }
       />
 
       <ErrorBox error={error} />
@@ -102,6 +119,11 @@ export function Payments() {
                       <Status value={p.status} />
                     </td>
                     <td>
+                      {p.status === 'PENDING' && can('payments.submit') ? (
+                        <button className="btn sm" onClick={() => void submitPayment(p)}>
+                          Submit for verification
+                        </button>
+                      ) : null}
                       {p.status === 'SUBMITTED' && can('payments.verify') ? (
                         <div className="row">
                           <button className="btn sm primary" onClick={() => void decide(p, true)}>
@@ -122,6 +144,100 @@ export function Payments() {
           )}
         </div>
       </div>
+
+      {showCreate ? <CreatePayment onClose={() => setShowCreate(false)} onCreated={() => void load()} /> : null}
     </>
+  );
+}
+
+function CreatePayment({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const [form, setForm] = useState({ leadId: '', amount: '', method: 'UPI', note: '' });
+  const [leads, setLeads] = useState<Array<{ id: string; name: string; phone: string | null }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    get<{ rows: Array<{ id: string; name: string; phone: string | null }> }>('/crm/leads?perPage=100')
+      .then((res) => setLeads(res.rows))
+      .catch(() => setLeads(null));
+  }, []);
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await post('/finance/payments', {
+        leadId: form.leadId || undefined,
+        amount: Number(form.amount),
+        method: form.method,
+        note: form.note || undefined,
+      });
+      onCreated();
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not record the payment.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="card modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <h2>Record a payment</h2>
+          <button className="btn sm ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <form className="card-body stack" onSubmit={submit}>
+          {error ? <div className="error-box">{error}</div> : null}
+          {leads ? (
+            <div className="field">
+              <label className="label">Lead (optional)</label>
+              <select className="select" value={form.leadId} onChange={set('leadId')}>
+                <option value="">No lead linked</option>
+                {leads.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} {l.phone ? `· ${l.phone}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <div className="grid cols-2">
+            <div className="field">
+              <label className="label">Amount (INR) *</label>
+              <input className="input" type="number" min={1} step="0.01" value={form.amount} onChange={set('amount')} required />
+            </div>
+            <div className="field">
+              <label className="label">Method</label>
+              <select className="select" value={form.method} onChange={set('method')}>
+                <option value="UPI">UPI</option>
+                <option value="BANK_TRANSFER">Bank transfer</option>
+                <option value="CARD">Card</option>
+                <option value="CASH">Cash</option>
+              </select>
+            </div>
+          </div>
+          <div className="field">
+            <label className="label">Note</label>
+            <input className="input" value={form.note} onChange={set('note')} placeholder="Advance, invoice no., reference…" />
+          </div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn primary" disabled={busy}>
+              Save payment
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

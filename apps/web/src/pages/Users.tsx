@@ -29,6 +29,7 @@ export function Users() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
+  const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [roleFilter, setRoleFilter] = useState('');
 
   const load = useCallback(async () => {
@@ -128,6 +129,11 @@ export function Users() {
                           <span className="muted small">protected</span>
                         ) : (
                           <div className="row">
+                            {can('roles.manage') ? (
+                              <button className="btn sm" onClick={() => setEditUser(u)}>
+                                Roles
+                              </button>
+                            ) : null}
                             {u.status === 'ACTIVE' ? (
                               <button className="btn sm" onClick={() => void setStatus(u, 'SUSPENDED')}>
                                 Suspend
@@ -176,6 +182,18 @@ export function Users() {
           </table>
         </div>
       </div>
+
+      {editUser ? (
+        <EditRoles
+          user={editUser}
+          roles={roles}
+          onClose={() => setEditUser(null)}
+          onSaved={() => {
+            setEditUser(null);
+            void load();
+          }}
+        />
+      ) : null}
 
       {showInvite ? (
         <InviteUser
@@ -275,6 +293,65 @@ function InviteUser({
             </button>
             <button className="btn primary" disabled={busy || !selected.length}>
               Create account
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function EditRoles({ user, roles, onClose, onSaved }: { user: UserRow; roles: RoleRow[]; onClose: () => void; onSaved: () => void }) {
+  const [selected, setSelected] = useState<string[]>(user.roles.map((r) => r.key));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (key: string) =>
+    setSelected((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await patch(`/users/${user.id}/roles`, { roles: selected });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.error.message : 'Could not change the roles.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="card modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <div>
+            <h2>Roles for {user.fullName}</h2>
+            <div className="muted small">{user.email}</div>
+          </div>
+          <button className="btn sm ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <form className="card-body stack" onSubmit={submit}>
+          {error ? <div className="error-box">{error}</div> : null}
+          <div className="row">
+            {roles.map((r) => (
+              <label key={r.key} className={`badge ${selected.includes(r.key) ? 'blue' : ''}`} style={{ cursor: 'pointer' }}>
+                <input type="checkbox" checked={selected.includes(r.key)} onChange={() => toggle(r.key)} style={{ marginRight: 4 }} />
+                {r.name}
+              </label>
+            ))}
+          </div>
+          <p className="muted small">A user can hold more than one role; the permissions add up. Changes apply on their next request.</p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn primary" disabled={busy || !selected.length}>
+              Save roles
             </button>
           </div>
         </form>
