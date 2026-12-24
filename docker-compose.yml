@@ -8,9 +8,11 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     # Published on loopback only, so the API on your machine (npm run dev:api) can reach the
-    # container database at 127.0.0.1:5432 without exposing it to your network.
+    # container database without exposing it to your network. If 5432 is already taken by another
+    # project, run with POSTGRES_PORT=5433 (PowerShell: $env:POSTGRES_PORT="5433") and point
+    # DATABASE_URL at 127.0.0.1:5433.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexa} -d ${POSTGRES_DB:-nexacare}"]
       interval: 5s

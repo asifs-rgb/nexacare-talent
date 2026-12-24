@@ -68,12 +68,14 @@ function clean(value) {
 let databaseUrl;
 let jwtSecret;
 let superAdminEmail;
+let databaseUrlLine = -1;
 
 for (let i = 0; i < lines.length; i += 1) {
   const line = lines[i];
   const m = line.match(/^\s*(DATABASE_URL|JWT_SECRET|SUPER_ADMIN_EMAIL)\s*=(.*)$/);
   if (!m) continue;
   const key = m[1];
+  if (key === 'DATABASE_URL') databaseUrlLine = i;
   let value = clean(m[2]);
   if (key === 'DATABASE_URL') {
     if (/^DATABASE_URL\s*=\s*/.test(lines[i]) && value !== m[2].trim()) {
@@ -93,11 +95,13 @@ for (let i = 0; i < lines.length; i += 1) {
   if (key === 'SUPER_ADMIN_EMAIL') superAdminEmail = value;
 }
 
-// --db-url wins over the file
+// --db-url wins over the file — replace the existing line, never add a second one
+// (dotenv keeps the first match, so an appended duplicate would be ignored).
 const override = flag('--db-url');
 if (override) {
   databaseUrl = clean(override);
-  lines.push(`DATABASE_URL="${databaseUrl}"`);
+  if (databaseUrlLine >= 0) lines[databaseUrlLine] = `DATABASE_URL="${databaseUrl}"`;
+  else lines.push(`DATABASE_URL="${databaseUrl}"`);
   say(`using the database URL from --db-url`);
 }
 

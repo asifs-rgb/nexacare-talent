@@ -84,6 +84,17 @@ exactly what `.env.example` already points at. The port is bound to loopback onl
 development defaults, so change them in `docker-compose.yml` and in `DATABASE_URL` together before using this
 anywhere else.
 
+**Port 5432 already used by another project** (`Bind for 127.0.0.1:5432 failed: port is already allocated`):
+pick another port for this database and point the app at it.
+
+```bash
+POSTGRES_PORT=5433 docker compose up -d db
+npm run setup -- --db-url "postgresql://nexa:change-me@127.0.0.1:5433/nexacare?schema=public"
+```
+
+PowerShell: `$env:POSTGRES_PORT = "5433"` on its own line, then the same two commands. Your other project keeps
+5432 untouched.
+
 **Or a hosted PostgreSQL (Neon, Supabase, Railway, RDS).** Past the provider's connection string into
 `npm run setup -- --db-url "postgresql://..."` — use the pooled/direct connection string the provider shows,
 and add `?schema=public` if it has no query parameters.
