@@ -20,6 +20,25 @@ documents, live integrations, deployment) is listed with its true state in
 | Tests | Jest (unit) and Jest + Supertest against a real PostgreSQL database (e2e) |
 | Delivery | Docker Compose, GitHub Actions CI |
 
+## Get the code
+
+```bash
+git clone https://github.com/asifs-rgb/nexacare-talent.git
+cd nexacare-talent
+```
+
+The repository is private, so the first clone asks you to sign in to GitHub — Git Credential Manager on
+Windows opens the browser once and remembers it, or paste a personal access token when Git asks for a
+password.
+
+Later, to get the newest changes:
+
+```bash
+git pull
+npm install          # only needed when dependencies changed — harmless to run every time
+npm run setup        # applies new migrations and reseeds; safe to re-run
+```
+
 ## Run it locally
 
 ### The short way (one command)
